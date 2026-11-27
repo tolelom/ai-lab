@@ -1,4 +1,6 @@
+import tempfile
 import unittest
+from pathlib import Path
 
 import numpy as np
 
@@ -10,6 +12,8 @@ from numpy_nets.deep_cnn import (
     deep_backward,
     deep_forward,
     init_deep_cnn,
+    load_model,
+    save_model,
     train_deep_cnn,
 )
 from numpy_nets.dense import cross_entropy, one_hot
@@ -85,6 +89,23 @@ class TrainDeepCNNTest(unittest.TestCase):
         )
         self.assertGreater(deep_accuracy(x, labels, model), 0.95)
 
+
+
+class SaveLoadTest(unittest.TestCase):
+    def test_round_trip_keeps_every_array(self) -> None:
+        model = init_deep_cnn([1, 4, 6], image_size=16, classes=3, seed=0)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "nested" / "model.npz"
+            save_model(path, model)
+            loaded = load_model(path)
+        self.assertEqual(len(loaded.convs), 2)
+        for block, loaded_block in zip(model.convs, loaded.convs):
+            for array, loaded_array in zip(block, loaded_block):
+                np.testing.assert_array_equal(array, loaded_array)
+        np.testing.assert_array_equal(
+            model.dense_weights, loaded.dense_weights
+        )
+        np.testing.assert_array_equal(model.dense_biases, loaded.dense_biases)
 
 if __name__ == "__main__":
     unittest.main()

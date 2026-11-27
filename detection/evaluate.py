@@ -1,14 +1,12 @@
-from pathlib import Path
-
 import numpy as np
 import torch
 
+from data_paths import MODELS_DIR
 from detection.evaluation import mean_average_precision, nms
 from detection.grid import CLASSES, Detection, GridDetector, decode
 from detection.train import make_scenes, match
 
-MODELS = Path(__file__).resolve().parents[1] / "data" / "models"
-MODEL = MODELS / "grid_detector.pt"
+MODEL = MODELS_DIR / "grid_detector.pt"
 
 
 def summarize(
@@ -38,7 +36,7 @@ def main() -> None:
     model = GridDetector()
     model.load_state_dict(torch.load(MODEL))
     model.eval()
-    scenes = make_scenes("t10k", 2000, seed=1)
+    scenes = make_scenes("test", 2000, seed=1)
     truth = [(boxes, classes) for _, boxes, classes in scenes]
     images = torch.from_numpy(np.stack([s[0] for s in scenes])[:, None])
     with torch.no_grad():

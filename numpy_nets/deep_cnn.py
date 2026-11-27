@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import NamedTuple
 
 import numpy as np
@@ -138,3 +139,23 @@ def train_deep_cnn(
             model = step(model, grads, learning_rate)
         history.append(float(np.mean(batch_losses)))
     return model, history
+
+
+def save_model(path: Path, model: DeepCNN) -> None:
+    arrays = {"dense_weights": model.dense_weights,
+              "dense_biases": model.dense_biases}
+    for i, (kernels, biases) in enumerate(model.convs):
+        arrays[f"conv{i}_kernels"] = kernels
+        arrays[f"conv{i}_biases"] = biases
+    path.parent.mkdir(parents=True, exist_ok=True)
+    np.savez(path, **arrays)
+
+
+def load_model(path: Path) -> DeepCNN:
+    data = np.load(path)
+    count = sum(1 for key in data.files if key.endswith("_kernels"))
+    convs = [
+        ConvParams(data[f"conv{i}_kernels"], data[f"conv{i}_biases"])
+        for i in range(count)
+    ]
+    return DeepCNN(convs, data["dense_weights"], data["dense_biases"])

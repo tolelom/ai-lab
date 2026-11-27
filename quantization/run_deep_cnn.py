@@ -1,13 +1,14 @@
 import argparse
 from pathlib import Path
 
+from mnist.loader import load_image_batch
 from numpy_nets.deep_cnn import deep_accuracy
+from numpy_nets.deep_cnn import load_model
 from quantization.int_deep_cnn import (
     block_errors,
     build_int_deep_cnn,
     int_deep_predict,
 )
-from numpy_nets.train_deep_cnn import load, load_model
 
 
 def main() -> None:
@@ -16,8 +17,8 @@ def main() -> None:
     args = parser.parse_args()
 
     model = load_model(args.model)
-    x_train, _ = load("train")
-    x_test, y_test = load("t10k")
+    x_train, _ = load_image_batch("train")
+    x_test, y_test = load_image_batch("test")
     calibration = x_train[:1000]
 
     print(f"float                         test "

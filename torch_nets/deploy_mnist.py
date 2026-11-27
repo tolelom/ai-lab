@@ -13,18 +13,18 @@ from onnxruntime.quantization import (
 )
 from onnxruntime.quantization.shape_inference import quant_pre_process
 
+from data_paths import MODELS_DIR
+from mnist.loader import load_image_batch
 from numpy_nets.deep_cnn import ConvParams, DeepCNN
+from quantization.int_deep_cnn import build_int_deep_cnn, int_deep_predict
+from torch_nets.cnn import TorchCNN
 from torch_nets.onnx_export import (
     INPUT_NAME,
     export_onnx,
     onnx_session,
     run_onnx,
 )
-from quantization.int_deep_cnn import build_int_deep_cnn, int_deep_predict
-from torch_nets.cnn import TorchCNN
-from numpy_nets.train_deep_cnn import load
 
-MODELS = Path(__file__).resolve().parents[1] / "data" / "models"
 CHANNELS = [1, 32, 64]
 
 
@@ -82,20 +82,20 @@ def measure(path: Path, x_test: np.ndarray, y_test: np.ndarray) -> str:
 
 def main() -> None:
     model = TorchCNN(CHANNELS, image_size=28, classes=10)
-    model.load_state_dict(torch.load(MODELS / "torch_32_64.pt"))
-    x_train, _ = load("train")
-    x_test, y_test = load("t10k")
+    model.load_state_dict(torch.load(MODELS_DIR / "torch_32_64.pt"))
+    x_train, _ = load_image_batch("train")
+    x_test, y_test = load_image_batch("test")
     calibration = x_train[:1000]
 
-    fp32 = MODELS / "cnn_fp32.onnx"
-    prepared = MODELS / "cnn_prep.onnx"
+    fp32 = MODELS_DIR / "cnn_fp32.onnx"
+    prepared = MODELS_DIR / "cnn_prep.onnx"
     export_onnx(model, fp32, image_size=28)
     quant_pre_process(str(fp32), str(prepared))
     print(f"onnx fp32            {measure(fp32, x_test, y_test)}")
 
     for per_channel in (False, True):
         label = "per-channel" if per_channel else "per-tensor"
-        out = MODELS / f"cnn_int8_{label}.onnx"
+        out = MODELS_DIR / f"cnn_int8_{label}.onnx"
         quantize_static(
             str(prepared), str(out), MnistReader(calibration, 100),
             quant_format=QuantFormat.QDQ, per_channel=per_channel,

@@ -4,8 +4,8 @@ from pathlib import Path
 
 import torch
 
+from mnist.loader import load_image_batch
 from torch_nets.cnn import torch_accuracy, train_torch_cnn
-from numpy_nets.train_deep_cnn import load
 
 
 def main() -> None:
@@ -19,8 +19,8 @@ def main() -> None:
     args = parser.parse_args()
     channels = [int(c) for c in args.channels.split(",")]
 
-    x_train, y_train = load("train")
-    x_test, y_test = load("t10k")
+    x_train, y_train = load_image_batch("train")
+    x_test, y_test = load_image_batch("test")
 
     started = time.perf_counter()
     model, history = train_torch_cnn(

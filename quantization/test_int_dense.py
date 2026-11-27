@@ -2,6 +2,7 @@ import unittest
 
 import numpy as np
 
+from numpy_nets.dense import forward, train
 from quantization.int_dense import (
     build_int_model,
     int_forward,
@@ -9,7 +10,6 @@ from quantization.int_dense import (
     requantize,
     sigmoid_table,
 )
-from numpy_nets.dense import forward, train
 
 
 def blobs(seed: int) -> tuple[np.ndarray, np.ndarray]:

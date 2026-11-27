@@ -4,7 +4,6 @@ from basics.backprop import network_gradient, neuron_gradient
 from basics.gradient import numerical_gradient
 from basics.network import sigmoid
 from basics.xor import (
-    XOR_SIZES,
     layers_from_params,
     params_from_layers,
     random_params,

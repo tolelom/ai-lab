@@ -6,7 +6,6 @@ import numpy as np
 import torch
 
 from detection.boxes import iou_matrix
-from detection.scenes import make_scene
 from detection.grid import (
     Detection,
     GridDetector,
@@ -15,16 +14,15 @@ from detection.grid import (
     detection_loss,
     encode_targets,
 )
-from mnist.loader import load_images, load_labels
+from detection.scenes import make_scene
+from mnist.loader import Split, load_image_batch
 
-DATA = Path(__file__).resolve().parents[1] / "data"
 Scene = tuple[np.ndarray, np.ndarray, np.ndarray]
 
 
-def make_scenes(prefix: str, count: int, seed: int) -> list[Scene]:
-    images = load_images(DATA / "mnist" / f"{prefix}-images-idx3-ubyte.gz")
-    labels = load_labels(DATA / "mnist" / f"{prefix}-labels-idx1-ubyte.gz")
-    digits = images.reshape(-1, 28, 28)
+def make_scenes(split: Split, count: int, seed: int) -> list[Scene]:
+    images, labels = load_image_batch(split)
+    digits = images[:, 0]
     rng = np.random.default_rng(seed)
     return [make_scene(digits, labels, rng) for _ in range(count)]
 
@@ -108,7 +106,7 @@ def main() -> None:
     args = parser.parse_args()
 
     train_scenes = make_scenes("train", args.train_scenes, seed=args.seed)
-    test_scenes = make_scenes("t10k", 2000, seed=args.seed + 1)
+    test_scenes = make_scenes("test", 2000, seed=args.seed + 1)
 
     started = time.perf_counter()
     model = train(train_scenes, args.epochs, args.batch, args.seed)

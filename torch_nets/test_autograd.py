@@ -2,8 +2,8 @@ import unittest
 
 import torch
 
-from autograd.value import Value
 from autograd.nn import MLP, xor_loss_value
+from autograd.value import Value
 from basics.xor import XOR_INPUTS, XOR_SIZES, XOR_TARGETS, random_params
 
 

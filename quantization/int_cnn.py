@@ -3,8 +3,8 @@ from typing import NamedTuple
 import numpy as np
 
 from numpy_nets.cnn import (
-    CNNParams,
     KERNEL,
+    CNNParams,
     conv_forward,
     im2col,
     maxpool_forward,

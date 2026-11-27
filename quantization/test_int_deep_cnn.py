@@ -3,13 +3,13 @@ import unittest
 import numpy as np
 
 from numpy_nets.deep_cnn import deep_forward, train_deep_cnn
+from numpy_nets.test_deep_cnn import line_images
 from quantization.int_deep_cnn import (
     block_errors,
     build_int_deep_cnn,
     int_deep_forward,
     int_deep_predict,
 )
-from numpy_nets.test_deep_cnn import line_images
 
 
 class IntDeepCNNTest(unittest.TestCase):

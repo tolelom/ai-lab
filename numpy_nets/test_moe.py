@@ -2,6 +2,7 @@ import unittest
 
 import numpy as np
 
+from numpy_nets.dense import one_hot
 from numpy_nets.moe import (
     balance_loss,
     init_moe,
@@ -11,7 +12,6 @@ from numpy_nets.moe import (
     moe_loss,
     train_moe,
 )
-from numpy_nets.dense import one_hot
 from numpy_nets.test_cnn import numeric_grad
 
 

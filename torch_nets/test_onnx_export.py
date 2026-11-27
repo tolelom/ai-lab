@@ -5,8 +5,8 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from torch_nets.onnx_export import export_onnx, onnx_session, run_onnx
 from torch_nets.cnn import TorchCNN
+from torch_nets.onnx_export import export_onnx, onnx_session, run_onnx
 
 
 class ExportTest(unittest.TestCase):

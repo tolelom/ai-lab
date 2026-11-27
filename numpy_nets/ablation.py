@@ -1,7 +1,7 @@
 import time
 
+from mnist.loader import load_image_batch
 from numpy_nets.deep_cnn import deep_accuracy, train_deep_cnn
-from numpy_nets.train_deep_cnn import load
 
 RUNS = [
     ("A: 1 layer 8 kernels", [1, 8], [0, 1, 2]),
@@ -12,8 +12,8 @@ EPOCHS = 5
 
 
 def main() -> None:
-    x_train, y_train = load("train")
-    x_test, y_test = load("t10k")
+    x_train, y_train = load_image_batch("train")
+    x_test, y_test = load_image_batch("test")
     print("name,seed,test_accuracy,seconds", flush=True)
     for name, channels, seeds in RUNS:
         for seed in seeds:

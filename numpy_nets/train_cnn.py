@@ -4,16 +4,8 @@ from pathlib import Path
 
 import numpy as np
 
+from mnist.loader import load_image_batch
 from numpy_nets.cnn import cnn_accuracy, train_cnn
-from mnist.loader import load_images, load_labels
-
-DATA = Path(__file__).resolve().parents[1] / "data" / "mnist"
-
-
-def load(prefix: str) -> tuple[np.ndarray, np.ndarray]:
-    images = load_images(DATA / f"{prefix}-images-idx3-ubyte.gz")
-    labels = load_labels(DATA / f"{prefix}-labels-idx1-ubyte.gz")
-    return images.reshape(-1, 1, 28, 28), labels
 
 
 def main() -> None:
@@ -26,8 +18,8 @@ def main() -> None:
     parser.add_argument("--save", type=Path)
     args = parser.parse_args()
 
-    x_train, y_train = load("train")
-    x_test, y_test = load("t10k")
+    x_train, y_train = load_image_batch("train")
+    x_test, y_test = load_image_batch("test")
 
     started = time.perf_counter()
     params, history = train_cnn(

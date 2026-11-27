@@ -1,11 +1,7 @@
-from pathlib import Path
-
-from quantization.int_dense import build_int_model, int_predict
-from mnist.loader import load_images, load_labels
+from mnist.loader import load_vectors
 from numpy_nets.dense import DenseParams, accuracy, train
+from quantization.int_dense import build_int_model, int_predict
 from quantization.quantize import dequantize, quantize
-
-DATA = Path(__file__).resolve().parents[1] / "data" / "mnist"
 
 
 def fake_quantize(
@@ -19,10 +15,8 @@ def fake_quantize(
 
 
 def main() -> None:
-    x_train = load_images(DATA / "train-images-idx3-ubyte.gz")
-    y_train = load_labels(DATA / "train-labels-idx1-ubyte.gz")
-    x_test = load_images(DATA / "t10k-images-idx3-ubyte.gz")
-    y_test = load_labels(DATA / "t10k-labels-idx1-ubyte.gz")
+    x_train, y_train = load_vectors("train")
+    x_test, y_test = load_vectors("test")
 
     params, _ = train(
         x_train, y_train, [784, 100, 10],

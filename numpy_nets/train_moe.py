@@ -1,21 +1,17 @@
 import time
-from pathlib import Path
 
 import numpy as np
 
-from mnist.loader import load_images, load_labels
+from mnist.loader import load_vectors
 from numpy_nets.moe import moe_accuracy, moe_forward, train_moe
 
-DATA = Path(__file__).resolve().parents[1] / "data" / "mnist"
 EXPERTS = 4
 HIDDEN = 32
 
 
 def main() -> None:
-    x_train = load_images(DATA / "train-images-idx3-ubyte.gz")
-    y_train = load_labels(DATA / "train-labels-idx1-ubyte.gz")
-    x_test = load_images(DATA / "t10k-images-idx3-ubyte.gz")
-    y_test = load_labels(DATA / "t10k-labels-idx1-ubyte.gz")
+    x_train, y_train = load_vectors("train")
+    x_test, y_test = load_vectors("test")
 
     for weight in (0.0, 0.01):
         started = time.perf_counter()

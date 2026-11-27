@@ -5,9 +5,9 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-from torch_nets.cnn import TorchCNN
-from numpy_nets.train_deep_cnn import load
 from attention.vit import ViT
+from mnist.loader import load_image_batch
+from torch_nets.cnn import TorchCNN
 
 EPOCHS = 5
 BATCH = 100
@@ -47,8 +47,8 @@ def accuracy(model: nn.Module, x: np.ndarray, y: np.ndarray) -> float:
 
 
 def main() -> None:
-    x_train, y_train = load("train")
-    x_test, y_test = load("t10k")
+    x_train, y_train = load_image_batch("train")
+    x_test, y_test = load_image_batch("test")
     torch.manual_seed(0)
     models = {
         "CNN (32, 64)": TorchCNN([1, 32, 64], image_size=28, classes=10),

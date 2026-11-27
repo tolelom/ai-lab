@@ -20,7 +20,7 @@ def line_images(size: int, seed: int) -> tuple[np.ndarray, np.ndarray]:
     rng = np.random.default_rng(seed)
     labels = rng.integers(0, 2, size=200)
     x = rng.uniform(0, 0.1, size=(200, 1, size, size))
-    positions = rng.integers(1, size - 1, size=200)
+    positions = rng.integers(2, size - 2, size=200)
     for i, (label, pos) in enumerate(zip(labels, positions)):
         if label == 0:
             x[i, 0, :, pos] += 0.9

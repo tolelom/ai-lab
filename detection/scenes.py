@@ -7,6 +7,8 @@ MAX_OBJECTS = 3
 MIN_SIDE = 12
 MAX_SIDE = 28
 
+Scene = tuple[np.ndarray, np.ndarray, np.ndarray]
+
 
 def tight_crop(image: np.ndarray) -> np.ndarray:
     rows = np.flatnonzero(image.any(axis=1))
@@ -22,7 +24,7 @@ def resize_nearest(image: np.ndarray, height: int, width: int) -> np.ndarray:
 
 def make_scene(
     digits: np.ndarray, labels: np.ndarray, rng: np.random.Generator
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+) -> Scene:
     image = np.zeros((CANVAS, CANVAS))
     boxes: list[list[float]] = []
     classes: list[int] = []

@@ -3,12 +3,14 @@ import unittest
 import numpy as np
 import torch
 
+from detection.boxes import iou_matrix
 from detection.grid import (
     GRID,
     GridDetector,
     decode,
     detection_loss,
     encode_targets,
+    generalized_iou,
 )
 
 
@@ -66,10 +68,105 @@ class LossTest(unittest.TestCase):
         )
 
 
+class GeneralizedIouTest(unittest.TestCase):
+    def test_overlapping_boxes_inside_hull_equal_plain_iou(self) -> None:
+        pred = np.array([[0.0, 0.0, 10.0, 10.0], [2.0, 3.0, 12.0, 9.0]])
+        true = np.array([[0.0, 0.0, 10.0, 10.0], [4.0, 1.0, 10.0, 11.0]])
+        giou = generalized_iou(torch.from_numpy(pred), torch.from_numpy(true))
+        plain = np.diag(iou_matrix(pred, true))
+        hull = np.array([100.0, 10.0 * 10.0])
+        union = np.array([100.0, 60 + 60 - 6 * 6])
+        expected = plain - (hull - union) / hull
+        np.testing.assert_allclose(giou.numpy(), expected)
+        self.assertAlmostEqual(float(giou[0]), 1.0)
+
+    def test_disjoint_boxes_score_higher_when_closer(self) -> None:
+        true = torch.tensor([[0.0, 0.0, 10.0, 10.0]] * 3)
+        pred = torch.tensor([
+            [12.0, 0.0, 22.0, 10.0],
+            [20.0, 0.0, 30.0, 10.0],
+            [40.0, 0.0, 50.0, 10.0],
+        ])
+        near, middle, far = generalized_iou(pred, true).tolist()
+        self.assertGreater(near, middle)
+        self.assertGreater(middle, far)
+        self.assertLess(near, 0.0)
+
+    def test_disjoint_boxes_still_get_a_gradient(self) -> None:
+        pred = torch.tensor([[20.0, 0.0, 30.0, 10.0]], requires_grad=True)
+        true = torch.tensor([[0.0, 0.0, 10.0, 10.0]])
+        (1 - generalized_iou(pred, true)).sum().backward()
+        self.assertGreater(float(pred.grad[0, 0]), 0.0)
+
+
+class BoxLossTest(unittest.TestCase):
+    def test_giou_loss_is_near_zero_for_perfect_boxes(self) -> None:
+        boxes = np.array([[2.0, 8.0, 20.0, 34.0]])
+        classes = np.array([7])
+        targets = [encode_targets(boxes, classes)]
+        logits = perfect_logits(boxes, classes)[None]
+        loss = detection_loss(logits, targets, box_loss="giou")
+        self.assertLess(loss.item(), 1e-3)
+
+    def test_giou_loss_punishes_small_box_errors_more(self) -> None:
+        small = np.array([[10.0, 10.0, 22.0, 22.0]])
+        large = np.array([[10.0, 10.0, 38.0, 38.0]])
+        losses = {}
+        for name, boxes in [("small", small), ("large", large)]:
+            targets = [encode_targets(boxes, np.array([1]))]
+            shrunk = boxes + np.array([[1.0, 1.0, -1.0, -1.0]])
+            logits = perfect_logits(shrunk, np.array([1]))[None]
+            for kind in ("mse", "giou"):
+                losses[name, kind] = detection_loss(
+                    logits, targets, box_loss=kind
+                ).item()
+        self.assertAlmostEqual(
+            losses["small", "mse"], losses["large", "mse"], places=6
+        )
+        self.assertGreater(losses["small", "giou"], losses["large", "giou"])
+
+
 class ModelTest(unittest.TestCase):
     def test_output_has_one_prediction_vector_per_cell(self) -> None:
-        out = GridDetector()(torch.zeros(2, 1, 64, 64))
+        for batchnorm in (False, True):
+            with self.subTest(batchnorm=batchnorm):
+                model = GridDetector(batchnorm=batchnorm)
+                out = model(torch.zeros(2, 1, 64, 64))
+                self.assertEqual(tuple(out.shape), (2, 15, GRID, GRID))
+
+    def test_default_model_keeps_original_layer_layout(self) -> None:
+        names = list(GridDetector().state_dict())
+        self.assertEqual(names[0], "backbone.0.weight")
+        self.assertEqual(len(names), 10)
+        self.assertIn("backbone.9.weight", names)
+
+    def test_width_and_depth_grow_the_backbone(self) -> None:
+        def count(model: GridDetector) -> int:
+            return sum(p.numel() for p in model.parameters())
+
+        base = GridDetector(channels=3)
+        wide = GridDetector(channels=3, width=2)
+        deep = GridDetector(channels=3, depth=2)
+        self.assertGreater(count(wide), 3 * count(base))
+        self.assertGreater(count(deep), count(base))
+        for model in (wide, deep):
+            out = model(torch.zeros(2, 3, 64, 64))
+            self.assertEqual(tuple(out.shape), (2, 15, GRID, GRID))
+
+    def test_colour_model_takes_three_channels(self) -> None:
+        out = GridDetector(channels=3)(torch.zeros(2, 3, 64, 64))
         self.assertEqual(tuple(out.shape), (2, 15, GRID, GRID))
+
+    def test_batchnorm_model_in_eval_ignores_batch_mates(self) -> None:
+        torch.manual_seed(0)
+        model = GridDetector(batchnorm=True)
+        model(torch.rand(8, 1, 64, 64))
+        model.eval()
+        images = torch.rand(4, 1, 64, 64)
+        with torch.no_grad():
+            together = model(images)
+            alone = model(images[:1])
+        torch.testing.assert_close(alone, together[:1])
 
 
 if __name__ == "__main__":

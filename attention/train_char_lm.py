@@ -27,6 +27,30 @@ def estimate_loss(
     return float(np.mean(losses))
 
 
+def train_model(
+    model: TinyGPT,
+    train_data: torch.Tensor,
+    val_data: torch.Tensor,
+    steps: int,
+    learning_rate: float,
+    seed: int,
+) -> None:
+    rng = np.random.default_rng(seed)
+    optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
+    started = time.perf_counter()
+    for step in range(1, steps + 1):
+        inputs, targets = random_batch(train_data, 32, model.context, rng)
+        optimizer.zero_grad()
+        loss = F.cross_entropy(model(inputs).transpose(1, 2), targets)
+        loss.backward()
+        optimizer.step()
+        if step % 500 == 0 or step == 1:
+            val = estimate_loss(model, val_data, model.context, 20)
+            elapsed = time.perf_counter() - started
+            print(f"step {step:>5}: train {loss.item():.3f}  val {val:.3f}"
+                  f"  ({elapsed:.0f}s)", flush=True)
+
+
 def unigram_loss(train: list[int], val: list[int]) -> float:
     counts = Counter(train)
     total = len(train)
@@ -58,25 +82,11 @@ def main() -> None:
           f"  unigram {unigram_loss(ids[:split], ids[split:]):.3f}")
 
     torch.manual_seed(args.seed)
-    rng = np.random.default_rng(args.seed)
     model = TinyGPT(vocab, args.context, args.d_model, args.heads,
                     args.layers)
     params = sum(p.numel() for p in model.parameters())
     print(f"model params {params:,}")
-    optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
-
-    started = time.perf_counter()
-    for step in range(1, args.steps + 1):
-        inputs, targets = random_batch(train_data, 32, args.context, rng)
-        optimizer.zero_grad()
-        loss = F.cross_entropy(model(inputs).transpose(1, 2), targets)
-        loss.backward()
-        optimizer.step()
-        if step % 500 == 0 or step == 1:
-            val = estimate_loss(model, val_data, args.context, 20)
-            elapsed = time.perf_counter() - started
-            print(f"step {step:>5}: train {loss.item():.3f}  val {val:.3f}"
-                  f"  ({elapsed:.0f}s)", flush=True)
+    train_model(model, train_data, val_data, args.steps, args.lr, args.seed)
 
     prompt = torch.tensor([codec.encode("def ")])
     sample = model.generate(prompt, steps=400, temperature=0.8)

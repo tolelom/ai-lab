@@ -3,6 +3,16 @@ from typing import NamedTuple
 
 import numpy as np
 
+from numpy_nets.augment import Augment
+from numpy_nets.batchnorm import (
+    EPSILON,
+    BatchNorm,
+    BatchNormCache,
+    batchnorm_backward,
+    batchnorm_forward,
+    batchnorm_inference,
+    init_batchnorm,
+)
 from numpy_nets.cnn import (
     KERNEL,
     ConvCache,
@@ -13,6 +23,7 @@ from numpy_nets.cnn import (
     maxpool_forward,
 )
 from numpy_nets.dense import cross_entropy, one_hot, softmax
+from numpy_nets.optimizers import Optimizer
 
 
 class ConvParams(NamedTuple):
@@ -24,11 +35,13 @@ class DeepCNN(NamedTuple):
     convs: list[ConvParams]
     dense_weights: np.ndarray
     dense_biases: np.ndarray
+    norms: tuple[BatchNorm, ...] = ()
 
 
 class BlockCache(NamedTuple):
     conv: ConvCache
-    conv_out: np.ndarray
+    norm: BatchNormCache | None
+    pre_relu: np.ndarray
     pool: PoolCache
 
 
@@ -38,7 +51,11 @@ class DeepCache(NamedTuple):
 
 
 def init_deep_cnn(
-    channels: list[int], image_size: int, classes: int, seed: int
+    channels: list[int],
+    image_size: int,
+    classes: int,
+    seed: int,
+    batchnorm: bool = False,
 ) -> DeepCNN:
     rng = np.random.default_rng(seed)
     convs = []
@@ -52,18 +69,24 @@ def init_deep_cnn(
         size = (size - KERNEL + 1) // 2
     flat_size = channels[-1] * size * size
     dense = rng.normal(size=(flat_size, classes)) * np.sqrt(1 / flat_size)
-    return DeepCNN(convs, dense, np.zeros(classes))
+    norms = tuple(init_batchnorm(c) for c in channels[1:] if batchnorm)
+    return DeepCNN(convs, dense, np.zeros(classes), norms)
 
 
 def deep_forward(
-    x: np.ndarray, model: DeepCNN
+    x: np.ndarray, model: DeepCNN, training: bool = False
 ) -> tuple[np.ndarray, DeepCache]:
     blocks = []
     h = x
-    for kernels, biases in model.convs:
-        conv_out, conv_cache = conv_forward(h, kernels, biases)
-        h, pool_cache = maxpool_forward(np.maximum(conv_out, 0))
-        blocks.append(BlockCache(conv_cache, conv_out, pool_cache))
+    for i, (kernels, biases) in enumerate(model.convs):
+        pre_relu, conv_cache = conv_forward(h, kernels, biases)
+        norm_cache = None
+        if model.norms and training:
+            pre_relu, norm_cache = batchnorm_forward(pre_relu, model.norms[i])
+        elif model.norms:
+            pre_relu = batchnorm_inference(pre_relu, model.norms[i])
+        h, pool_cache = maxpool_forward(np.maximum(pre_relu, 0))
+        blocks.append(BlockCache(conv_cache, norm_cache, pre_relu, pool_cache))
     flat = h.reshape(len(x), -1)
     probs = softmax(flat @ model.dense_weights + model.dense_biases)
     return probs, DeepCache(blocks, flat)
@@ -83,13 +106,23 @@ def deep_backward(
         cache.blocks[-1].pool.winners.shape[:4]
     )
     conv_grads = []
+    norm_grads = []
     for block in reversed(cache.blocks):
         drelu = maxpool_backward(dh, block.pool)
-        dconv = drelu * (block.conv_out > 0)
-        dh, dkernels, dbiases = conv_backward(dconv, block.conv)
+        dpre_relu = drelu * (block.pre_relu > 0)
+        if block.norm is not None:
+            dpre_relu, dgamma, dbeta = batchnorm_backward(
+                dpre_relu, block.norm
+            )
+            no_grad = np.zeros_like(dgamma)
+            norm_grads.append(BatchNorm(dgamma, dbeta, no_grad, no_grad))
+        dh, dkernels, dbiases = conv_backward(dpre_relu, block.conv)
         conv_grads.append(ConvParams(dkernels, dbiases))
     conv_grads.reverse()
-    return DeepCNN(conv_grads, ddense_weights, ddense_biases)
+    norm_grads.reverse()
+    return DeepCNN(
+        conv_grads, ddense_weights, ddense_biases, tuple(norm_grads)
+    )
 
 
 def deep_accuracy(x: np.ndarray, labels: np.ndarray, model: DeepCNN) -> float:
@@ -102,16 +135,10 @@ def deep_accuracy(x: np.ndarray, labels: np.ndarray, model: DeepCNN) -> float:
     return correct / len(x)
 
 
-def step(model: DeepCNN, grads: DeepCNN, learning_rate: float) -> DeepCNN:
-    convs = [
-        ConvParams(k - learning_rate * gk, b - learning_rate * gb)
-        for (k, b), (gk, gb) in zip(model.convs, grads.convs)
-    ]
-    return DeepCNN(
-        convs,
-        model.dense_weights - learning_rate * grads.dense_weights,
-        model.dense_biases - learning_rate * grads.dense_biases,
-    )
+def parameters(model: DeepCNN) -> list[np.ndarray]:
+    arrays = [array for block in model.convs for array in block]
+    arrays += [array for norm in model.norms for array in norm[:2]]
+    return arrays + [model.dense_weights, model.dense_biases]
 
 
 def train_deep_cnn(
@@ -119,13 +146,15 @@ def train_deep_cnn(
     labels: np.ndarray,
     channels: list[int],
     classes: int,
-    learning_rate: float,
+    optimizer: Optimizer,
     epochs: int,
     batch_size: int,
     seed: int,
+    batchnorm: bool = False,
+    augment: Augment | None = None,
 ) -> tuple[DeepCNN, list[float]]:
     rng = np.random.default_rng(seed)
-    model = init_deep_cnn(channels, x.shape[-1], classes, seed)
+    model = init_deep_cnn(channels, x.shape[-1], classes, seed, batchnorm)
     targets = one_hot(labels, classes)
     history = []
     for _ in range(epochs):
@@ -133,12 +162,29 @@ def train_deep_cnn(
         batch_losses = []
         for start in range(0, len(x), batch_size):
             batch = order[start:start + batch_size]
-            probs, cache = deep_forward(x[batch], model)
+            inputs = x[batch] if augment is None else augment(x[batch], rng)
+            probs, cache = deep_forward(inputs, model, training=True)
             batch_losses.append(cross_entropy(probs, targets[batch]))
             grads = deep_backward(probs, targets[batch], cache, model)
-            model = step(model, grads, learning_rate)
+            optimizer.step(parameters(model), parameters(grads))
         history.append(float(np.mean(batch_losses)))
     return model, history
+
+
+def fold_batchnorm(model: DeepCNN) -> DeepCNN:
+    convs = []
+    for (kernels, biases), norm in zip(model.convs, model.norms, strict=True):
+        factor = norm.gamma / np.sqrt(norm.running_var + EPSILON)
+        convs.append(ConvParams(
+            kernels * factor[:, None, None, None],
+            (biases - norm.running_mean) * factor + norm.beta,
+        ))
+    return DeepCNN(convs, model.dense_weights, model.dense_biases)
+
+
+def require_folded(model: DeepCNN) -> None:
+    if model.norms:
+        raise ValueError("model has batchnorm; call fold_batchnorm first")
 
 
 def save_model(path: Path, model: DeepCNN) -> None:
@@ -147,6 +193,9 @@ def save_model(path: Path, model: DeepCNN) -> None:
     for i, (kernels, biases) in enumerate(model.convs):
         arrays[f"conv{i}_kernels"] = kernels
         arrays[f"conv{i}_biases"] = biases
+    for i, norm in enumerate(model.norms):
+        for field, array in zip(BatchNorm._fields, norm):
+            arrays[f"norm{i}_{field}"] = array
     path.parent.mkdir(parents=True, exist_ok=True)
     np.savez(path, **arrays)
 
@@ -158,4 +207,11 @@ def load_model(path: Path) -> DeepCNN:
         ConvParams(data[f"conv{i}_kernels"], data[f"conv{i}_biases"])
         for i in range(count)
     ]
-    return DeepCNN(convs, data["dense_weights"], data["dense_biases"])
+    norms = tuple(
+        BatchNorm(*(data[f"norm{i}_{field}"] for field in BatchNorm._fields))
+        for i in range(count)
+        if f"norm{i}_gamma" in data.files
+    )
+    return DeepCNN(
+        convs, data["dense_weights"], data["dense_biases"], norms
+    )

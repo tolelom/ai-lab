@@ -2,7 +2,8 @@ import unittest
 
 import numpy as np
 
-from numpy_nets.deep_cnn import deep_forward, train_deep_cnn
+from numpy_nets.deep_cnn import deep_forward, init_deep_cnn, train_deep_cnn
+from numpy_nets.optimizers import SGD
 from numpy_nets.test_deep_cnn import line_images
 from quantization.int_deep_cnn import (
     block_errors,
@@ -16,9 +17,14 @@ class IntDeepCNNTest(unittest.TestCase):
     def setUp(self) -> None:
         self.x, self.labels = line_images(size=16, seed=0)
         self.model, _ = train_deep_cnn(
-            self.x, self.labels, [1, 4, 4], classes=2, learning_rate=0.5,
+            self.x, self.labels, [1, 4, 4], classes=2, optimizer=SGD(0.5),
             epochs=5, batch_size=20, seed=0,
         )
+
+    def test_rejects_unfolded_batchnorm(self) -> None:
+        model = init_deep_cnn([1, 4], 16, 2, seed=0, batchnorm=True)
+        with self.assertRaisesRegex(ValueError, "fold_batchnorm"):
+            build_int_deep_cnn(model, self.x[:50], True)
 
     def test_matmuls_see_only_integers(self) -> None:
         int_model = build_int_deep_cnn(self.model, self.x[:50], True)

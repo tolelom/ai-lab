@@ -2,6 +2,7 @@ import time
 
 from mnist.loader import load_image_batch
 from numpy_nets.deep_cnn import deep_accuracy, train_deep_cnn
+from numpy_nets.optimizers import SGD
 
 RUNS = [
     ("A: 1 layer 8 kernels", [1, 8], [0, 1, 2]),
@@ -19,7 +20,7 @@ def main() -> None:
         for seed in seeds:
             started = time.perf_counter()
             model, _ = train_deep_cnn(
-                x_train, y_train, channels, classes=10, learning_rate=0.1,
+                x_train, y_train, channels, classes=10, optimizer=SGD(0.1),
                 epochs=EPOCHS, batch_size=100, seed=seed,
             )
             elapsed = time.perf_counter() - started

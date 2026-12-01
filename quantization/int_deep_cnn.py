@@ -1,11 +1,19 @@
+from collections.abc import Callable
 from typing import NamedTuple
 
 import numpy as np
 
 from numpy_nets.cnn import KERNEL, conv_forward, im2col, maxpool_forward
-from numpy_nets.deep_cnn import DeepCNN
+from numpy_nets.deep_cnn import DeepCNN, require_folded
 from quantization.int_dense import INT8_MAX, Step, requantize
 from quantization.quantize import quantize
+
+
+IntMatmul = Callable[[np.ndarray, np.ndarray], np.ndarray]
+
+
+def numpy_int_matmul(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    return a.astype(np.int32) @ b.astype(np.int32)
 
 
 class IntConvBlock(NamedTuple):
@@ -38,6 +46,7 @@ def build_int_deep_cnn(
     per_channel: bool,
     weight_bits: int = 8,
 ) -> IntDeepCNN:
+    require_folded(model)
     input_scale = float(np.abs(x_calibration).max() / INT8_MAX)
     calibration_outputs = float_block_outputs(x_calibration, model)
 
@@ -63,7 +72,7 @@ def build_int_deep_cnn(
 
 
 def int_deep_forward(
-    model: IntDeepCNN, x: np.ndarray
+    model: IntDeepCNN, x: np.ndarray, matmul: IntMatmul = numpy_int_matmul
 ) -> tuple[list[Step], list[np.ndarray]]:
     q = requantize(x, 1 / model.input_scale)
     steps = []
@@ -72,7 +81,7 @@ def int_deep_forward(
         batch, _, height, width = q.shape
         out_h, out_w = height - KERNEL + 1, width - KERNEL + 1
         columns = im2col(q, KERNEL, KERNEL)
-        acc = columns.astype(np.int32) @ block.weights.astype(np.int32)
+        acc = matmul(columns, block.weights)
         acc = acc + block.biases
         steps.append(Step(f"conv{i}", columns, block.weights, acc))
         activations = np.maximum(requantize(acc, block.multiplier), 0)
@@ -81,16 +90,18 @@ def int_deep_forward(
         block_outputs.append(q)
 
     flat = q.reshape(len(x), -1)
-    acc = flat.astype(np.int32) @ model.dense_weights.astype(np.int32)
+    acc = matmul(flat, model.dense_weights)
     acc = acc + model.dense_biases
     steps.append(Step("dense", flat, model.dense_weights, acc))
     return steps, block_outputs
 
 
-def int_deep_predict(model: IntDeepCNN, x: np.ndarray) -> np.ndarray:
+def int_deep_predict(
+    model: IntDeepCNN, x: np.ndarray, matmul: IntMatmul = numpy_int_matmul
+) -> np.ndarray:
     predictions = []
     for start in range(0, len(x), 1000):
-        steps, _ = int_deep_forward(model, x[start:start + 1000])
+        steps, _ = int_deep_forward(model, x[start:start + 1000], matmul)
         predictions.append(steps[-1].accumulator.argmax(axis=1))
     return np.concatenate(predictions)
 

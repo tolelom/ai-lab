@@ -3,7 +3,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-from numpy_nets.deep_cnn import DeepCNN
+from numpy_nets.deep_cnn import DeepCNN, require_folded
 
 KERNEL = 3
 
@@ -26,6 +26,7 @@ class TorchCNN(nn.Module):
         return self.dense(x.flatten(start_dim=1))
 
     def load_numpy(self, model: DeepCNN) -> None:
+        require_folded(model)
         with torch.no_grad():
             for conv, (kernels, biases) in zip(self.convs, model.convs):
                 conv.weight.copy_(torch.from_numpy(kernels))

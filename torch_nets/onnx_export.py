@@ -9,7 +9,9 @@ INPUT_NAME = "image"
 OUTPUT_NAME = "logits"
 
 
-def export_onnx(model: nn.Module, path: Path, image_size: int) -> None:
+def export_onnx(
+    model: nn.Module, path: Path, image_size: int, optimize: bool = True
+) -> None:
     model.eval()
     dummy = torch.zeros(1, 1, image_size, image_size)
     torch.onnx.export(
@@ -20,6 +22,7 @@ def export_onnx(model: nn.Module, path: Path, image_size: int) -> None:
         output_names=[OUTPUT_NAME],
         dynamic_shapes=({0: torch.export.Dim("batch")},),
         dynamo=True,
+        optimize=optimize,
     )
 
 
